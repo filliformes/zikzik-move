@@ -163,8 +163,12 @@ Pitch is checked with a Hann-windowed DFT peak search in 0.7–1.4 × f0 on note
 MOVE_HOST=move.local ./scripts/install.sh
 ```
 CI (`.github/workflows/release.yml`, ubuntu-22.04) = version check → build → GitHub release
-→ release.json. **Not yet published**: no GitHub repo, no catalog entry (the Schwung catalog
-is one entry per repo: `github_repo` + `asset_name`).
+→ release.json. Public repo `filliformes/zikzik-move` (default branch `master`); **v0.1.0**
+released and verified (tarball version + ARM64 dsp.so + release.json). Catalog entry submitted
+as charlesvestal/schwung#736 (subcategory `physical-modeling`, tag `polyphonic`,
+min_host_version 1.0.0 for the access:"write" triggers + viz). Release = bump `version` in
+`src/module.json`, commit, `git tag -a vX.Y.Z`, push branch + tag. Keep README, `src/help.json`
+and this file in sync before every release.
 
 ## Provenance
 Inspired by MechanOdd (odoare / FX-Mechanics) via Fizzik; object × material idea prompted by
