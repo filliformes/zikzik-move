@@ -56,6 +56,10 @@
             {
               "level": "Touch",
               "label": "Aftertouch"
+            },
+            {
+              "level": "Random",
+              "label": "Randomize"
             }
           ]
         },
@@ -173,10 +177,141 @@
             "at_vrate",
             "at_curve"
           ]
+        },
+        "Random": {
+          "name": "Randomize",
+          "knobs": [
+            "preset",
+            "rnd_sound",
+            "rnd_a",
+            "rnd_b",
+            "rnd_obj",
+            "rnd_exc",
+            "rnd_voice",
+            "rnd_fx"
+          ],
+          "params": [
+            "preset",
+            "rnd_sound",
+            "rnd_a",
+            "rnd_b",
+            "rnd_obj",
+            "rnd_exc",
+            "rnd_voice",
+            "rnd_fx"
+          ]
         }
       }
     },
     "chain_params": [
+      {
+        "key": "preset",
+        "name": "Preset",
+        "type": "enum",
+        "options": [
+          "Init",
+          "Rubble",
+          "PlasticPipes",
+          "Marimba",
+          "Vibes",
+          "SingingBowl",
+          "GlassDrum",
+          "RubberBand",
+          "WoodBlocks",
+          "StoneHarp",
+          "BottleTree",
+          "TinRoof",
+          "Gong",
+          "Wreckage",
+          "Crusher",
+          "Scrape",
+          "Kalimba",
+          "Thumpbox",
+          "GlassHarmonica",
+          "Didgeridoo",
+          "BrokenToy",
+          "DarkMatter",
+          "Chimes",
+          "Bamboo",
+          "Cellar",
+          "Bell",
+          "Feedback",
+          "Hollow",
+          "Junkyard",
+          "Koto",
+          "Abyss"
+        ]
+      },
+      {
+        "key": "rnd_sound",
+        "name": "Rnd Sound",
+        "type": "enum",
+        "options": [
+          "idle",
+          "trigger"
+        ],
+        "access": "write"
+      },
+      {
+        "key": "rnd_a",
+        "name": "Rnd Reson A",
+        "type": "enum",
+        "options": [
+          "idle",
+          "trigger"
+        ],
+        "access": "write"
+      },
+      {
+        "key": "rnd_b",
+        "name": "Rnd Reson B",
+        "type": "enum",
+        "options": [
+          "idle",
+          "trigger"
+        ],
+        "access": "write"
+      },
+      {
+        "key": "rnd_obj",
+        "name": "Rnd Objects",
+        "type": "enum",
+        "options": [
+          "idle",
+          "trigger"
+        ],
+        "access": "write"
+      },
+      {
+        "key": "rnd_exc",
+        "name": "Rnd Exciter",
+        "type": "enum",
+        "options": [
+          "idle",
+          "trigger"
+        ],
+        "access": "write"
+      },
+      {
+        "key": "rnd_voice",
+        "name": "Rnd Voice",
+        "type": "enum",
+        "options": [
+          "idle",
+          "trigger"
+        ],
+        "access": "write"
+      },
+      {
+        "key": "rnd_fx",
+        "name": "Rnd FX",
+        "type": "enum",
+        "options": [
+          "idle",
+          "trigger"
+        ],
+        "access": "write"
+      },
       {
         "key": "a_model",
         "name": "Object A",

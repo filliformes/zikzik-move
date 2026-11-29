@@ -79,17 +79,21 @@ static const float MAT_TAB[N_MAT][5] = {
     /* Metal   */ { 0.5f, 0.08f, 0.9f, 0.003f,  0.10f },
 };
 
-/* Level trims, measured by scripts/test_objects.c --fit (single note, Init
- * otherwise): each object centred on String/Wood, then the modal objects'
- * material curve flattened. Re-run the fit and re-bake after changing any
- * object's modes, the material table or the auto-level reference. */
-static const float MODEL_TRIM[N_MODELS] = {
-    /* String Beam   Plate  Membrane Tube   Block  Bar    Bowl */
-       1.000f, 0.387f, 0.554f, 0.804f, 0.328f, 0.292f, 0.357f, 0.279f
-};
-static const float MAT_TRIM_MODAL[N_MAT] = {
-    /* Rubber Plastic Wood   Stone  Glass  Metal */
-       0.661f, 0.794f, 0.913f, 0.881f, 1.254f, 1.892f
+/* Level trims, one per object x material anchor (Material interpolates
+ * along the row), measured with scripts/bake_trims.py (single note, Init
+ * otherwise): every combination centred on String/Wood. The String row is
+ * unused (the waveguide levels itself). Re-bake after changing any object's
+ * modes, MAT_TAB, the auto-level reference or the strike weighting. */
+static const float LEVEL_TRIM[N_MODELS][N_MAT] = {
+    /*              Rubber   Plastic  Wood     Stone    Glass    Metal */
+    /* String   */ { 1.0000f, 1.0000f, 1.0000f, 1.0000f, 1.0000f, 1.0000f },
+    /* Beam     */ { 0.1734f, 0.1985f, 0.2877f, 0.2687f, 0.4175f, 0.9270f },
+    /* Plate    */ { 0.1615f, 0.2109f, 0.2762f, 0.3227f, 0.5280f, 0.8595f },
+    /* Membrane */ { 0.4460f, 0.6983f, 0.7940f, 0.8938f, 1.2018f, 1.3029f },
+    /* Tube     */ { 0.1903f, 0.2543f, 0.2449f, 0.2166f, 0.3709f, 0.5840f },
+    /* Block    */ { 0.4053f, 0.4676f, 0.5564f, 0.5894f, 0.7609f, 0.7955f },
+    /* Bar      */ { 0.1407f, 0.1687f, 0.2155f, 0.2064f, 0.4375f, 0.8216f },
+    /* Bowl     */ { 0.1620f, 0.1960f, 0.2659f, 0.2390f, 0.3436f, 0.4573f },
 };
 
 #define N_DIST 4
@@ -114,9 +118,9 @@ static const float AT_PRESETS[N_AT_PRESET][7] = {
 };
 
 /* Pages, in the order the jog wheel visits them. Page 0 is the root level. */
-#define N_PAGES 6
-static const char *PAGE_LEVEL[N_PAGES] = { "root", "ResonB", "Voice", "Exciter", "FX", "Touch" };
-static const char *PAGE_LABEL[N_PAGES] = { "Reson A", "Reson B", "Voice", "Exciter", "FX", "Aftertouch" };
+#define N_PAGES 7
+static const char *PAGE_LEVEL[N_PAGES] = { "root", "ResonB", "Voice", "Exciter", "FX", "Touch", "Random" };
+static const char *PAGE_LABEL[N_PAGES] = { "Reson A", "Reson B", "Voice", "Exciter", "FX", "Aftertouch", "Randomize" };
 static const char *PAGE_KEYS[N_PAGES][8] = {
     { "a_model","a_struct","a_decay","a_mat","a_pos","a_tone","a_tune","a_tension" },
     { "b_model","b_struct","b_decay","b_mat","b_pos","b_tone","b_tune","b_tension" },
@@ -124,6 +128,7 @@ static const char *PAGE_KEYS[N_PAGES][8] = {
     { "exc_mix","exc_crackle","exc_color","exc_reso","exc_attack","exc_decay","vel_level","vel_color" },
     { "rev_mix","rev_size","rev_damp","filter","dist_amt","dist_tone","dist_type","lim_ceil" },
     { "at_preset","at_bright","at_bow","at_cutoff","at_vib","at_bend","at_vrate","at_curve" },
+    { "preset","rnd_sound","rnd_a","rnd_b","rnd_obj","rnd_exc","rnd_voice","rnd_fx" },
 };
 
 /* ── Small helpers ───────────────────────────────────────────────────────────── */
@@ -346,6 +351,7 @@ typedef struct {
     float    mratio[MAX_MODES];    /* mode freq / f0 (pitch-invariant) */
     float    mq[MAX_MODES];        /* mode Q (pitch-invariant) */
     float    norm;                 /* RMS level normalization */
+    float    gpeak;                /* peak gain at resonance (for the coupling loop) */
     int      n;
     /* change-detection signature */
     int   model;
@@ -379,7 +385,11 @@ static void modal_tone(modal_t *m, float tone) {
         e1 += a * a;
     }
     float tn = (e1 > 1e-20f) ? sqrtf(e0 / e1) : 1.0f;
-    for (int k = 0; k < m->n; k++) m->amp[k] *= tn;
+    float amax = 0.0f;
+    for (int k = 0; k < m->n; k++) { m->amp[k] *= tn; if (fabsf(m->amp[k]) > amax) amax = fabsf(m->amp[k]); }
+    /* Each RBJ band-pass peaks at unity, so the bank's resonant gain is its
+     * largest mode gain times the normalization. */
+    m->gpeak = fmaxf(amax * m->norm, 1e-3f);
     m->mtone = tone;
 }
 
@@ -568,8 +578,9 @@ static void modal_recompute(modal_t *m, int model, float f0, float mstruct,
     float rms = (float)sqrt(sumsq / (double)MW);
     float xm = clampf(mmat, 0.0f, 1.0f) * (float)(N_MAT - 1);
     int im = (int)xm; if (im >= N_MAT - 1) im = N_MAT - 2;
-    float mat_trim = MAT_TRIM_MODAL[im] + (xm - (float)im) * (MAT_TRIM_MODAL[im + 1] - MAT_TRIM_MODAL[im]);
-    m->norm = 0.18f / (rms + 1e-9f) * MODEL_TRIM[model] * mat_trim;
+    const float *tr = LEVEL_TRIM[model];
+    float trim = tr[im] + (xm - (float)im) * (tr[im + 1] - tr[im]);
+    m->norm = 0.18f / (rms + 1e-9f) * trim;
     modal_tone(m, tone);
 }
 
@@ -631,6 +642,16 @@ static void reso_set(resonator_t *r, int model, float f0, float mstruct,
     }
 }
 
+/* Peak gain at resonance, for normalizing the coupling loop. String: the loop
+ * resonance 1/(1-g) times the pickup comb at the fundamental times the trim. */
+static inline float reso_gain(const resonator_t *r) {
+    if (r->model == MODEL_STRING) {
+        float comb = 2.0f * fabsf(sinf(PI * r->wg.pos));
+        return fmaxf(0.45f * comb / fmaxf(1.0f - r->wg.fb_gain, 1e-4f), 1e-3f);
+    }
+    return (r->modal.f0 < 0.0f) ? 1.0f : r->modal.gpeak;
+}
+
 static inline float reso_process(resonator_t *r, float input) {
     return (r->model == MODEL_STRING) ? wg_process(&r->wg, input)
                                       : modal_process(&r->modal, input);
@@ -651,9 +672,16 @@ static void exciter_note_on(exciter_t *e) {
     e->env = 0.0f; e->stage = 0; e->mphase = 0.0f; e->mallet_on = 1;
 }
 
-static inline float exciter_process(exciter_t *e, float freq, float mix, float crackle,
-                                    float color_cut, float reso, float attack_ms,
-                                    float decay_ms) {
+/* The strike's two parts come out separately, because the objects hear them
+ * differently: a modal object is leveled against broadband excitation, so the
+ * mallet (one sine cycle at the note's pitch, reaching only the fundamental)
+ * and a dark noise burst both under-excite it, while a string is the opposite
+ * way round. The voice weights each part per resonator (see render_block).
+ * The Color filter shapes the noise and crackle; the mallet stays a pure cycle. */
+static inline void exciter_process(exciter_t *e, float freq, float mix, float crackle,
+                                   float color_cut, float reso, float attack_ms,
+                                   float decay_ms, float *noise_out, float *mallet_out) {
+    *noise_out = 0.0f; *mallet_out = 0.0f;
     if (e->stage == 0) {
         e->env += 1.0f / (attack_ms * 0.001f * SR);
         if (e->env >= 1.0f) { e->env = 1.0f; e->stage = 1; }
@@ -661,25 +689,33 @@ static inline float exciter_process(exciter_t *e, float freq, float mix, float c
         e->env -= 1.0f / (decay_ms * 0.001f * SR);
         if (e->env <= 0.0f) { e->env = 0.0f; e->stage = 2; }
     }
-    if (e->stage == 2 && e->mallet_on == 0) return 0.0f;
+    if (e->stage == 2 && e->mallet_on == 0) return;
 
-    float noise = randbi(&e->rng);
+    float noise = (1.0f - mix) * randbi(&e->rng);
+    if (crackle > 0.0001f) {
+        float p = crackle * 0.03f;
+        if (randf(&e->rng) < p) noise += randbi(&e->rng) * 1.5f;
+    }
     float mallet = 0.0f;
     if (e->mallet_on) {
-        mallet = sinf(TWO_PI * e->mphase);
+        mallet = mix * sinf(TWO_PI * e->mphase);
         e->mphase += freq * SR_INV;
         if (e->mphase >= 1.0f) e->mallet_on = 0;
     }
-    float raw = (1.0f - mix) * noise + mix * mallet;
-
-    if (crackle > 0.0001f) {
-        float p = crackle * 0.03f;
-        if (randf(&e->rng) < p) raw += randbi(&e->rng) * 1.5f;
-    }
-
-    float filtered = svf_lp(&e->svf, raw, color_cut, reso);
-    return filtered * e->env;
+    *noise_out  = svf_lp(&e->svf, noise, color_cut, reso) * e->env;
+    *mallet_out = mallet * e->env;
 }
+
+/* Per-object weighting of the strike's parts (measured: with equal weights a
+ * modal object lost ~15 dB going noise -> mallet and ~13 dB going bright ->
+ * dark; a string gained ~5 dB toward the mallet). */
+/* Mallet weight per object, measured so a mallet-only strike is as loud as a
+ * noise-only one (averaged over the six materials). */
+static const float MALLET_GAIN[N_MODELS] = {
+    /* String Beam   Plate  Membrane Tube   Block  Bar    Bowl */
+       0.531f, 2.53f, 3.11f, 0.749f, 1.306f, 0.292f, 2.239f, 1.103f
+};
+#define COLOR_REF_HZ       2191.0f   /* Init's Color (0.5) */
 
 /* ── Voice ───────────────────────────────────────────────────────────────────── */
 
@@ -701,6 +737,8 @@ typedef struct {
     float  _pr_shaped;             /* curve-shaped pressure (per block) */
     float  vib_phase;              /* per-voice vibrato LFO phase */
     uint32_t bow_rng;              /* re-excitation noise */
+    float  couple_k;               /* coupling feedback gain (per block, loop-normalized) */
+    float  egA_n, egA_m, egB_n, egB_m;   /* per-resonator strike weights: noise, mallet */
 } voice_t;
 
 /* ── Parameters ──────────────────────────────────────────────────────────────── */
@@ -714,8 +752,10 @@ typedef struct {
     int   at_preset; float at_bright, at_bow, at_cutoff, at_vib, at_bend, at_vrate, at_curve;
 } params_t;
 
-/* kind: 0 float 0..1, 1 int (min..max), 2 enum (index into opts). `viz` is a
- * raw JSON fragment appended to the chain_params entry (knob-grid graphics). */
+/* kind: 0 float 0..1, 1 int (min..max), 2 enum (index into opts), 3 the preset
+ * selector (not a params_t field: options = PRESETS[].name), 4 a fire-on
+ * trigger (access:"write" — the host draws a button; not stored, not in state).
+ * `viz` is a raw JSON fragment appended to the chain_params entry. */
 typedef struct {
     const char *key; const char *name; int kind; float mn, mx, step; size_t off;
     const char *const *opts; int nopts; const char *viz;
@@ -723,11 +763,20 @@ typedef struct {
 #define PF(k,nm,fld,viz)          { k, nm, 0, 0, 1, 0.01f, offsetof(params_t, fld), NULL, 0, viz }
 #define PI_(k,nm,mn,mx,fld)       { k, nm, 1, mn, mx, 1, offsetof(params_t, fld), NULL, 0, NULL }
 #define PE(k,nm,names,cnt,fld)    { k, nm, 2, 0, (cnt) - 1, 1, offsetof(params_t, fld), names, cnt, NULL }
+#define PSEL(k,nm)                { k, nm, 3, 0, 0, 1, 0, NULL, 0, NULL }
+#define PTRIG(k,nm)               { k, nm, 4, 0, 1, 1, 0, NULL, 0, NULL }
+#define IS_FIELD(d)               ((d)->kind <= 2)
 
-/* Order = chain_params order = page order. at_preset sits before the seven
- * depths it sets, so a state restore applies it first and the saved depths
- * then overwrite it. */
+/* Order = chain_params order. The preset selector comes FIRST (an ordered
+ * per-key restore must apply it before the individual params, or it would
+ * stomp them), then the triggers, then the fields in page order. at_preset
+ * sits before the seven depths it sets, for the same reason. */
 static const pdesc_t PDESC[] = {
+    PSEL("preset","Preset"),
+    PTRIG("rnd_sound","Rnd Sound"), PTRIG("rnd_a","Rnd Reson A"), PTRIG("rnd_b","Rnd Reson B"),
+    PTRIG("rnd_obj","Rnd Objects"), PTRIG("rnd_exc","Rnd Exciter"), PTRIG("rnd_voice","Rnd Voice"),
+    PTRIG("rnd_fx","Rnd FX"),
+
     PE("a_model","Object A",MODEL_NAMES,N_MODELS,a_model),
     PF("a_struct","Structure A",a_struct,NULL), PF("a_decay","Decay A",a_decay,NULL),
     PF("a_mat","Material A",a_mat,NULL), PF("a_pos","Position A",a_pos,NULL),
@@ -807,7 +856,11 @@ static float reverb_ch(reverb_ch_t *r, float x, float fb, float damp) {
 
 /* Init's level calibration (scripts/test_levels.c bakes it: single-note peak
  * at the shared Filliformes target, same convention as Fizzik). */
-#define INIT_MAKEUP 4.88f
+#define INIT_MAKEUP 6.37f
+/* Random sounds: makeup = Init's x RND_LEVEL x (1 - RND_COUPLE_DUCK x couple),
+ * fitted over 300 random sounds by scripts/test_presets.c. */
+#define RND_LEVEL       1.10f
+#define RND_COUPLE_DUCK 0.28f
 
 typedef struct {
     params_t p;
@@ -826,7 +879,12 @@ typedef struct {
     float    comp_env;
     float    limL[LIM_LA], limR[LIM_LA]; int lim_pos; float lim_gain;
     float    poly_gain;             /* n_eff^-0.35, smoothed (see render_block) */
-    float    bend_n, bend_sm;       /* pitch bend wheel: target (-1..1), smoothed (st) */
+    /* Presets + randomizers: the change is applied at the silent bottom of a
+     * fade (out ~18 ms, hold ~22 ms, in ~70 ms) so it never clicks. */
+    int      preset_idx, pending_preset, pending_rnd, rnd_phase, rnd_hold;
+    float    rnd_gain;
+    uint32_t rng, frame_count;
+    float    bend_n, bend_sm;      /* pitch bend wheel: target (-1..1), smoothed (st) */
     /* Hidden metering (offline level calibration): pre-clamp peak/RMS. */
     double   meter_sumsq; float meter_peak; long meter_cnt;
 } zikzik_t;
@@ -867,13 +925,285 @@ static void apply_init(zikzik_t *inst) {
     apply_at_preset(inst, 6);   /* Expressive */
 }
 
+/* ── Presets ─────────────────────────────────────────────────────────────────── */
+
+/* Each preset = Init + a list of overrides (the same key=value form as the
+ * state blob, enums by name) + a makeup gain baked by scripts/test_presets.c
+ * (single-note level matched to Init). Presets never touch the output
+ * Ceiling, so the user's hearing-safety setting survives. Index 0 = Init. */
+typedef struct { const char *name; float makeup; const char *patch; } preset_t;
+#define N_PRESETS 31
+static const preset_t PRESETS[N_PRESETS] = {
+    { "Init", INIT_MAKEUP, "" },
+    { "Rubble", 1.670f,
+      "a_model=Block;a_mat=0.6;a_struct=0.7;a_decay=0.45;b_model=Block;b_mat=0.55;b_struct=0.3;b_tune=-5;"
+      "b_decay=0.4;couple=0.4;exc_mix=0.2;exc_crackle=0.35;exc_decay=0.3;dist_amt=0.6;dist_type=Fuzz;"
+      "dist_tone=0.4;filter=0.75;rev_mix=0.2" },
+    { "PlasticPipes", 6.103f,
+      "a_model=Tube;a_struct=0.1;a_mat=0.2;a_decay=0.6;b_model=Tube;b_struct=0.9;b_mat=0.25;b_tune=12;"
+      "balance=0.35;exc_mix=0.7;exc_decay=0.15;exc_color=0.55;rev_mix=0.25" },
+    { "Marimba", 16.270f,
+      "a_model=Bar;a_struct=1.0;a_mat=0.4;a_pos=0.9;a_decay=0.55;b_model=Bar;b_struct=1.0;b_mat=0.42;"
+      "b_pos=0.7;b_decay=0.5;exc_mix=0.85;exc_color=0.45;exc_decay=0.12;rev_mix=0.2;amp_release=0.5" },
+    { "Vibes", 23.598f,
+      "a_model=Bar;a_struct=1.0;a_mat=1.0;a_decay=0.75;a_pos=0.85;b_model=Bar;b_struct=1.0;b_mat=0.95;"
+      "b_decay=0.7;exc_mix=0.9;exc_color=0.5;exc_decay=0.1;rev_mix=0.3;amp_release=0.65;at_preset=Vibrato" },
+    { "SingingBowl", 11.470f,
+      "a_model=Bowl;a_struct=0.5;a_mat=1.0;a_decay=0.9;a_pos=0.3;b_model=Bowl;b_struct=0.3;b_mat=0.9;"
+      "b_tune=12;b_decay=0.85;balance=0.3;exc_mix=0.8;exc_color=0.4;rev_mix=0.35;rev_size=0.7;"
+      "amp_release=0.75;at_preset=Bow" },
+    { "GlassDrum", 6.849f,
+      "a_model=Membrane;a_mat=0.8;a_decay=0.8;a_struct=0.3;b_model=Membrane;b_mat=0.85;b_struct=0.6;"
+      "b_tune=7;exc_mix=0.6;exc_decay=0.2;rev_mix=0.4;rev_size=0.7" },
+    { "RubberBand", 8.931f,
+      "a_model=String;a_mat=0.0;a_tension=0.6;a_decay=0.7;b_model=String;b_mat=0.05;b_tension=0.5;"
+      "b_tune=-12;exc_mix=0.7;exc_decay=0.2;rev_mix=0.1" },
+    { "WoodBlocks", 8.764f,
+      "a_model=Block;a_mat=0.4;a_struct=0.2;a_decay=0.4;b_model=Block;b_mat=0.45;b_struct=0.6;b_tune=7;"
+      "exc_mix=0.85;exc_color=0.6;exc_decay=0.08;rev_mix=0.15" },
+    { "StoneHarp", 8.620f,
+      "a_model=String;a_mat=0.6;a_decay=0.85;b_model=Block;b_mat=0.6;couple=0.3;balance=0.35;"
+      "exc_mix=0.5;rev_mix=0.3" },
+    { "BottleTree", 7.918f,
+      "a_model=Tube;a_struct=0.0;a_mat=0.8;a_decay=0.75;b_model=Tube;b_struct=0.0;b_mat=0.85;b_tune=5;"
+      "exc_mix=0.3;exc_color=0.35;exc_decay=0.6;rev_mix=0.35;at_preset=Bow" },
+    { "TinRoof", 9.043f,
+      "a_model=Plate;a_mat=1.0;a_struct=0.7;a_decay=0.6;b_model=Plate;b_mat=0.95;b_struct=0.4;b_tune=-7;"
+      "exc_mix=0.1;exc_crackle=0.6;exc_decay=0.3;rev_mix=0.3" },
+    { "Gong", 6.114f,
+      "a_model=Plate;a_mat=1.0;a_struct=0.2;a_decay=0.95;a_tune=-12;b_model=Bowl;b_mat=1.0;b_struct=0.6;"
+      "b_tune=-12;couple=0.25;exc_mix=0.6;exc_color=0.35;exc_decay=0.35;rev_mix=0.4;rev_size=0.8;"
+      "amp_release=0.8" },
+    { "Wreckage", 1.292f,
+      "a_model=Plate;a_mat=0.9;a_struct=0.9;b_model=Block;b_mat=0.65;b_tune=-11;couple=0.5;exc_mix=0.15;"
+      "exc_crackle=0.4;dist_amt=0.75;dist_type=Fold;dist_tone=0.45;filter=0.7;rev_mix=0.3;rev_size=0.8" },
+    { "Crusher", 3.864f,
+      "a_model=Block;a_mat=1.0;b_model=Beam;b_mat=0.9;b_struct=0.7;couple=0.35;dist_amt=0.65;"
+      "dist_type=Crush;dist_tone=0.5;filter=0.8;exc_mix=0.4" },
+    { "Scrape", 5.223f,
+      "a_model=String;a_mat=0.95;a_struct=0.6;b_model=Plate;b_mat=0.9;couple=0.3;exc_mix=0.0;"
+      "exc_attack=0.6;exc_decay=0.85;exc_color=0.4;exc_crackle=0.25;amp_attack=0.4;amp_release=0.6;"
+      "rev_mix=0.35;at_preset=Cello" },
+    { "Kalimba", 5.457f,
+      "a_model=Beam;a_struct=0.5;a_mat=0.95;a_decay=0.6;b_model=Bar;b_struct=0.0;b_mat=0.4;b_tune=12;"
+      "balance=0.3;exc_mix=0.9;exc_decay=0.08;rev_mix=0.2" },
+    { "Thumpbox", 1.203f,
+      "a_model=Membrane;a_mat=0.0;a_tune=-12;a_decay=0.6;b_model=Block;b_mat=0.2;b_tune=-12;exc_mix=0.9;"
+      "exc_color=0.3;exc_decay=0.1;dist_amt=0.3;dist_type=Drive;rev_mix=0.1" },
+    { "GlassHarmonica", 7.495f,
+      "a_model=Bowl;a_mat=0.8;a_struct=0.2;a_decay=0.9;b_model=Bowl;b_mat=0.8;b_struct=0.4;b_tune=12;"
+      "exc_mix=0.0;exc_attack=0.5;exc_decay=0.8;exc_color=0.35;amp_attack=0.5;amp_release=0.7;"
+      "rev_mix=0.45;at_preset=Bow" },
+    { "Didgeridoo", 15.279f,
+      "a_model=Tube;a_struct=0.0;a_mat=0.35;a_tune=-24;a_decay=0.7;b_model=Tube;b_struct=0.2;b_mat=0.3;"
+      "b_tune=-12;couple=0.2;exc_mix=0.1;exc_decay=0.9;exc_attack=0.3;exc_color=0.35;amp_attack=0.3;"
+      "at_preset=Swell" },
+    { "BrokenToy", 5.357f,
+      "a_model=Bar;a_mat=0.2;a_struct=0.5;b_model=Beam;b_mat=0.3;b_tune=13;exc_mix=0.8;exc_decay=0.1;"
+      "dist_amt=0.45;dist_type=Crush;dist_tone=0.6;rev_mix=0.2" },
+    { "DarkMatter", 1.258f,
+      "a_model=Membrane;a_mat=0.95;a_tune=-24;a_decay=0.85;b_model=Plate;b_mat=0.75;b_tune=-17;couple=0.45;"
+      "exc_mix=0.3;exc_color=0.3;dist_amt=0.55;dist_type=Fuzz;dist_tone=0.3;filter=0.6;rev_mix=0.5;"
+      "rev_size=0.9;amp_release=0.85" },
+    { "Chimes", 9.288f,
+      "a_model=Beam;a_struct=0.85;a_mat=1.0;a_decay=0.85;b_model=Tube;b_struct=1.0;b_mat=1.0;b_tune=12;"
+      "balance=0.35;exc_mix=0.8;exc_color=0.6;exc_decay=0.08;rev_mix=0.35;amp_release=0.75" },
+    { "Bamboo", 9.778f,
+      "a_model=Tube;a_struct=1.0;a_mat=0.45;a_decay=0.45;b_model=Tube;b_struct=0.8;b_mat=0.4;b_tune=7;"
+      "exc_mix=0.85;exc_decay=0.1;exc_color=0.6;rev_mix=0.2" },
+    { "Cellar", 4.043f,
+      "a_model=Block;a_mat=0.6;a_struct=0.5;a_tune=-12;b_model=Membrane;b_mat=0.6;b_tune=-12;couple=0.2;"
+      "exc_mix=0.5;exc_decay=0.2;rev_mix=0.55;rev_size=0.75;rev_damp=0.75;filter=0.7" },
+    { "Bell", 18.330f,
+      "a_model=Bowl;a_struct=0.8;a_mat=1.0;a_decay=0.8;a_pos=0.6;b_model=Plate;b_mat=1.0;b_struct=0.1;"
+      "b_tune=12;balance=0.3;exc_mix=0.85;exc_color=0.55;exc_decay=0.1;rev_mix=0.35;amp_release=0.8" },
+    { "Feedback", 1.849f,
+      "a_model=String;a_mat=0.7;a_decay=0.9;b_model=Tube;b_mat=0.8;b_tune=12;couple=0.55;exc_mix=0.4;"
+      "dist_amt=0.4;dist_type=Drive;rev_mix=0.3;at_preset=Wild" },
+    { "Hollow", 3.775f,
+      "a_model=Tube;a_struct=0.3;a_mat=0.5;a_decay=0.85;b_model=Membrane;b_mat=0.5;b_tune=7;couple=0.25;"
+      "exc_mix=0.0;exc_attack=0.55;exc_decay=0.8;exc_color=0.3;amp_attack=0.55;amp_release=0.75;"
+      "rev_mix=0.45;at_preset=Swell" },
+    { "Junkyard", 1.682f,
+      "a_model=Plate;a_mat=0.65;a_struct=1.0;b_model=Block;b_mat=0.9;b_struct=1.0;b_tune=6;couple=0.45;"
+      "exc_mix=0.2;exc_crackle=0.5;exc_decay=0.25;dist_amt=0.5;dist_type=Fuzz;rev_mix=0.25" },
+    { "Koto", 11.381f,
+      "a_model=String;a_struct=0.35;a_mat=0.45;a_decay=0.75;a_pos=0.15;a_tension=0.25;b_model=Bar;"
+      "b_mat=0.4;b_struct=0.0;b_tune=12;balance=0.25;exc_mix=0.75;exc_decay=0.08;rev_mix=0.2" },
+    { "Abyss", 2.038f,
+      "a_model=Bowl;a_mat=0.6;a_struct=1.0;a_tune=-24;a_decay=0.9;b_model=Tube;b_mat=0.6;b_struct=0.0;"
+      "b_tune=-19;couple=0.4;exc_mix=0.2;exc_decay=0.6;dist_amt=0.6;dist_type=Fold;dist_tone=0.3;"
+      "filter=0.55;rev_mix=0.55;rev_size=0.95;amp_release=0.9" },
+};
+
+static void set_param(void *instance, const char *key, const char *val);
+
+/* Apply a "key=value;key=value" list (newlines also accepted) through
+ * set_param, so presets, the state blob and the host share one parser.
+ * No allocation: this runs on the audio thread. */
+static void apply_kv_list(zikzik_t *inst, const char *pp) {
+    while (*pp) {
+        const char *eol = pp;
+        while (*eol && *eol != '\n' && *eol != ';') eol++;
+        const char *eq = (const char *)memchr(pp, '=', eol - pp);
+        if (eq && eq > pp) {
+            char k[48], v[64];
+            int kl = (int)(eq - pp), vl = (int)(eol - eq - 1);
+            if (kl > 0 && kl < (int)sizeof(k) && vl >= 0 && vl < (int)sizeof(v)) {
+                memcpy(k, pp, kl); k[kl] = 0; memcpy(v, eq + 1, vl); v[vl] = 0;
+                /* Never recurse into state, never fire a randomizer from text. */
+                if (strcmp(k, "state") != 0 && strncmp(k, "rnd_", 4) != 0) set_param(inst, k, v);
+            }
+        }
+        if (!*eol) break;
+        pp = eol + 1;
+    }
+}
+
+static void apply_preset(zikzik_t *inst, int idx) {
+    idx = (idx < 0) ? 0 : (idx >= N_PRESETS ? N_PRESETS - 1 : idx);
+    float ceil_keep = inst->p.lim_ceil;
+    apply_init(inst);
+    apply_kv_list(inst, PRESETS[idx].patch);
+    inst->p.lim_ceil = ceil_keep;
+    inst->makeup = PRESETS[idx].makeup;
+    inst->preset_idx = idx;
+}
+
+/* ── Randomizers ─────────────────────────────────────────────────────────────── */
+/* Tuned to stay usable: decay never dead, tone never piercing, B tuned around
+ * A (at most an octave up, mostly at or below), coupling below
+ * self-oscillation. They never touch the Ceiling, Level or Aftertouch. */
+
+static void rnd_object(zikzik_t *inst, int isB) {
+    uint32_t *r = &inst->rng;
+    int mdl = (int)(randf(r) * N_MODELS); if (mdl >= N_MODELS) mdl = N_MODELS - 1;
+    float mat = randf(r);
+    if (!isB) { inst->p.a_model = mdl; inst->p.a_mat = mat; }
+    else      { inst->p.b_model = mdl; inst->p.b_mat = mat; }
+}
+static void rnd_reso(zikzik_t *inst, int isB) {
+    uint32_t *r = &inst->rng;
+    rnd_object(inst, isB);
+    int mdl = isB ? inst->p.b_model : inst->p.a_model;
+    /* Beam and Plate partials climb ~n^2 and scream fast; a very stiff string
+     * turns bell-like and hot. Keep those structures soft. */
+    float str = (mdl == MODEL_BEAM || mdl == MODEL_PLATE || mdl == MODEL_STRING)
+              ? randf(r) * randf(r) * 0.6f : randf(r);
+    float dec  = 0.45f + 0.40f * randf(r);
+    float pos  = (mdl == MODEL_STRING) ? 0.12f + 0.33f * randf(r)   /* high pos combs to silence */
+                                       : 0.10f + 0.80f * randf(r);
+    float tone = (mdl == MODEL_STRING) ? 0.25f + 0.30f * randf(r) : 0.30f + 0.30f * randf(r);
+    static const int TUNE_A[6] = { 0, 0, 0, 0, -12, -12 };
+    static const int TUNE_B[8] = { 0, 0, -12, -7, -5, 5, 7, 12 };
+    int tune = isB ? TUNE_B[(int)(randf(r) * 7.999f)] : TUNE_A[(int)(randf(r) * 5.999f)];
+    float tens = (mdl == MODEL_STRING) ? randf(r) * 0.35f : 0.0f;
+    if (!isB) { inst->p.a_struct=str; inst->p.a_decay=dec; inst->p.a_pos=pos; inst->p.a_tone=tone;
+                inst->p.a_tune=tune; inst->p.a_tension=tens; }
+    else      { inst->p.b_struct=str; inst->p.b_decay=dec; inst->p.b_pos=pos; inst->p.b_tone=tone;
+                inst->p.b_tune=tune; inst->p.b_tension=tens; }
+}
+static void rnd_exciter(zikzik_t *inst) {
+    uint32_t *r = &inst->rng;
+    inst->p.exc_mix     = 0.15f + 0.70f * randf(r);
+    inst->p.exc_crackle = randf(r) * randf(r) * 0.4f;
+    inst->p.exc_color   = 0.32f + 0.38f * randf(r);          /* bright noise = screech fuel */
+    inst->p.exc_reso    = randf(r) * 0.35f;                  /* a resonant strike whistles */
+    inst->p.exc_attack  = randf(r) * randf(r) * 0.3f;
+    inst->p.exc_decay   = 0.10f + 0.70f * randf(r);
+    inst->p.vel_level   = randf(r) * 0.6f; inst->p.vel_color = randf(r) * 0.6f;
+}
+static void rnd_voice(zikzik_t *inst) {
+    uint32_t *r = &inst->rng;
+    inst->p.couple  = randf(r) * 0.45f;                      /* below self-oscillation */
+    inst->p.balance = 0.25f + 0.50f * randf(r);
+    inst->p.glide   = (randf(r) < 0.15f) ? 0.2f + 0.3f * randf(r) : 0.0f;
+    inst->p.spread  = 0.10f + 0.70f * randf(r);
+    inst->p.amp_attack  = (randf(r) < 0.2f) ? 0.3f + 0.3f * randf(r) : randf(r) * 0.1f;
+    inst->p.amp_release = 0.25f + 0.50f * randf(r);
+    inst->p.comp    = randf(r) * 0.25f;                      /* its make-up gain adds level */
+}
+static void rnd_fx(zikzik_t *inst) {
+    uint32_t *r = &inst->rng;
+    inst->p.rev_mix  = randf(r) * randf(r) * 0.6f;
+    inst->p.rev_size = 0.30f + 0.55f * randf(r);
+    inst->p.rev_damp = 0.35f + 0.45f * randf(r);             /* bright tails = screech */
+    inst->p.filter   = 0.60f + 0.40f * randf(r);
+    if (randf(r) < 0.45f) inst->p.dist_amt = 0.0f;
+    else {
+        inst->p.dist_amt  = 0.15f + 0.50f * randf(r);
+        inst->p.dist_type = (int)(randf(r) * 3.999f);
+        inst->p.dist_tone = 0.25f + 0.35f * randf(r);
+    }
+}
+/* Random sounds have no baked level: use Init's, pulled down as coupling
+ * rises (coupling feeds both resonators). Fitted by scripts/test_presets.c. */
+static void generic_makeup(zikzik_t *inst) {
+    inst->makeup = INIT_MAKEUP * RND_LEVEL * (1.0f - RND_COUPLE_DUCK * inst->p.couple);
+}
+
+enum { RND_NONE, RND_SOUND, RND_A, RND_B, RND_OBJ, RND_EXC, RND_VOICE, RND_FX };
+static const char *RND_KEYS[8] = { "", "rnd_sound", "rnd_a", "rnd_b", "rnd_obj", "rnd_exc", "rnd_voice", "rnd_fx" };
+
+static void do_rnd(zikzik_t *inst, int which) {
+    inst->rng ^= inst->frame_count * 2654435761u;   /* a different sequence every session */
+    if (!inst->rng) inst->rng = 0xC0FFEEu;
+    switch (which) {
+        case RND_SOUND: rnd_reso(inst, 0); rnd_reso(inst, 1); rnd_exciter(inst); rnd_voice(inst); break;
+        case RND_A:     rnd_reso(inst, 0); break;
+        case RND_B:     rnd_reso(inst, 1); break;
+        case RND_OBJ:   rnd_object(inst, 0); rnd_object(inst, 1); break;
+        case RND_EXC:   rnd_exciter(inst); break;
+        case RND_VOICE: rnd_voice(inst); break;
+        case RND_FX:    rnd_fx(inst); break;
+        default: return;
+    }
+    if (which != RND_FX) generic_makeup(inst);   /* the FX path is level-matched already */
+}
+
+/* Clear each voice's coupling feedback + DC blockers so newly tuned
+ * resonators don't get a kick from the old loop state. */
+static void reset_voice_coupling(zikzik_t *inst) {
+    for (int i = 0; i < MAX_VOICES; i++) {
+        voice_t *v = &inst->v[i];
+        v->prevA = v->prevB = 0.0f;
+        v->dcA.x1 = v->dcA.y1 = 0.0f; v->dcB.x1 = v->dcB.y1 = 0.0f;
+    }
+}
+
+/* Ignore re-fires while a fade is running (one change per ~110 ms). */
+static void trigger_rnd(zikzik_t *inst, int which) {
+    if (inst->rnd_phase != 0) return;
+    inst->pending_rnd = which; inst->rnd_phase = 1;
+}
+/* Knob scrolling: show the new name now, apply at the silent point. Rapid
+ * scrolling retargets the pending index; the latest one wins. */
+static void trigger_preset(zikzik_t *inst, int idx) {
+    idx = (idx < 0) ? 0 : (idx >= N_PRESETS ? N_PRESETS - 1 : idx);
+    inst->preset_idx = idx;
+    inst->pending_preset = idx;
+    if (inst->rnd_phase == 0 || inst->rnd_phase == 2) inst->rnd_phase = 1;
+}
+static void apply_pending(zikzik_t *inst) {
+    int had_preset = (inst->pending_preset >= 0);
+    if (had_preset) { apply_preset(inst, inst->pending_preset); inst->pending_preset = -1; }
+    int which = inst->pending_rnd;
+    if (which) do_rnd(inst, which);
+    if (had_preset || (which != RND_NONE && which != RND_EXC && which != RND_FX))
+        reset_voice_coupling(inst);
+    inst->pending_rnd = RND_NONE;
+}
+
 static void *create_instance(const char *module_dir, const char *json_defaults) {
     (void)module_dir; (void)json_defaults;
     zikzik_t *inst = (zikzik_t *)calloc(1, sizeof(zikzik_t));
     if (!inst) return NULL;
     apply_init(inst);
+    inst->pending_preset = -1;
+    inst->rnd_gain = 1.0f;
+    inst->rng = 0xC0FFEEu;
+    apply_preset(inst, 0);       /* Init */
     inst->sm = inst->p;          /* prime smoothed shadow (no startup glide) */
-    inst->makeup = INIT_MAKEUP;
     inst->lim_gain = 1.0f;
     inst->poly_gain = 1.0f;
     inst->dist_gain = 1.0f;
@@ -968,6 +1298,7 @@ static int parse_enum_val(const pdesc_t *d, const char *val, int *out) {
 }
 
 static void set_one(zikzik_t *inst, const pdesc_t *d, const char *val) {
+    if (!IS_FIELD(d)) return;
     if (d->kind == 2) {
         int idx;
         if (!parse_enum_val(d, val, &idx)) return;
@@ -1003,6 +1334,12 @@ static void set_param(void *instance, const char *key, const char *val) {
         const pdesc_t *d = find_pdesc(PAGE_KEYS[inst->current_page][idx]);
         if (!d) return;
         int delta = atoi(val);
+        if (d->kind == 3) { trigger_preset(inst, inst->preset_idx + delta); return; }
+        if (d->kind == 4) {
+            for (int w = 1; w < 8; w++)
+                if (delta != 0 && strcmp(d->key, RND_KEYS[w]) == 0) trigger_rnd(inst, w);
+            return;
+        }
         if (d->kind == 2 && strcmp(d->key, "at_preset") == 0) {
             apply_at_preset(inst, inst->p.at_preset + delta);
         } else if (d->kind != 0) {
@@ -1018,24 +1355,34 @@ static void set_param(void *instance, const char *key, const char *val) {
     /* Hidden calibration hook: override the makeup gain. */
     if (strcmp(key, "__makeup") == 0) { inst->makeup = (float)atof(val); return; }
 
-    /* State restore: newline-separated key=value. */
-    if (strcmp(key, "state") == 0) {
-        const char *pp = val;
-        while (*pp) {
-            const char *eol = strchr(pp, '\n'); if (!eol) eol = pp + strlen(pp);
-            const char *eq = (const char *)memchr(pp, '=', eol - pp);
-            if (eq && eq > pp) {
-                char k[48], v[64];
-                int kl = (int)(eq - pp), vl = (int)(eol - eq - 1);
-                if (kl > 0 && kl < (int)sizeof(k) && vl >= 0 && vl < (int)sizeof(v)) {
-                    memcpy(k, pp, kl); k[kl] = 0; memcpy(v, eq + 1, vl); v[vl] = 0;
-                    const pdesc_t *d = find_pdesc(k);
-                    if (d) set_one(inst, d, v);
-                }
-            }
-            if (!*eol) break;
-            pp = eol + 1;
+    /* State restore: newline-separated key=value, preset first (see get_param). */
+    if (strcmp(key, "state") == 0) { apply_kv_list(inst, val); return; }
+
+    /* Preset by key (menu edit / host restore). Applied IMMEDIATELY: a
+     * deferred apply would fire after the host has restored the individual
+     * params and stomp a saved sound back to the factory preset (Fizzik's
+     * 0.1.1 bug). Re-selecting the current preset is a no-op for the same
+     * reason: the host echoes the saved name after "state" has set it. */
+    if (strcmp(key, "preset") == 0) {
+        int idx = -1;
+        for (int i = 0; i < N_PRESETS; i++) if (strcmp(val, PRESETS[i].name) == 0) { idx = i; break; }
+        if (idx < 0) {
+            char *end; long li = strtol(val, &end, 10);
+            if (end == val) return;   /* neither a name nor an index */
+            idx = (int)li;
         }
+        idx = (idx < 0) ? 0 : (idx >= N_PRESETS ? N_PRESETS - 1 : idx);
+        if (idx == inst->preset_idx) return;
+        apply_preset(inst, idx);
+        reset_voice_coupling(inst);
+        if (inst->rnd_phase == 0 || inst->rnd_phase == 2) inst->rnd_phase = 1;   /* the fade masks the jump */
+        return;
+    }
+
+    /* Fire-on buttons: the host sends "trigger" once per press. */
+    if (strncmp(key, "rnd_", 4) == 0) {
+        if (strcmp(val, "trigger") == 0 || atoi(val) != 0)
+            for (int w = 1; w < 8; w++) if (strcmp(key, RND_KEYS[w]) == 0) trigger_rnd(inst, w);
         return;
     }
 
@@ -1061,7 +1408,14 @@ static int emit_chain_params(char *buf, int buf_len) {
     for (int i = 0; i < N_PDESC && ok; i++) {
         const pdesc_t *d = &PDESC[i];
         jcat(buf, buf_len, &n, &ok, i ? ",{\"key\":\"%s\",\"name\":\"%s\"" : "{\"key\":\"%s\",\"name\":\"%s\"", d->key, d->name);
-        if (d->kind == 2) {
+        if (d->kind == 3) {
+            jcat(buf, buf_len, &n, &ok, ",\"type\":\"enum\",\"options\":[", NULL, NULL);
+            for (int o = 0; o < N_PRESETS; o++)
+                jcat(buf, buf_len, &n, &ok, o ? ",\"%s\"" : "\"%s\"", PRESETS[o].name, NULL);
+            jcat(buf, buf_len, &n, &ok, "]", NULL, NULL);
+        } else if (d->kind == 4) {
+            jcat(buf, buf_len, &n, &ok, ",\"type\":\"enum\",\"options\":[\"idle\",\"trigger\"],\"access\":\"write\"", NULL, NULL);
+        } else if (d->kind == 2) {
             jcat(buf, buf_len, &n, &ok, ",\"type\":\"enum\",\"options\":[", NULL, NULL);
             for (int o = 0; o < d->nopts; o++)
                 jcat(buf, buf_len, &n, &ok, o ? ",\"%s\"" : "\"%s\"", d->opts[o], NULL);
@@ -1100,6 +1454,8 @@ static int emit_ui_hierarchy(char *buf, int buf_len) {
 
 /* Raw value of one param, as get_param / state report it. */
 static int value_of(zikzik_t *inst, const pdesc_t *d, char *buf, int buf_len, int enum_as_name) {
+    if (d->kind == 3) return snprintf(buf, buf_len, "%s", PRESETS[inst->preset_idx].name);
+    if (d->kind == 4) return snprintf(buf, buf_len, "0");   /* a trigger has no value */
     if (d->kind == 2) {
         int idx = *pi_ptr(&inst->p, d);
         if (idx < 0 || idx >= d->nopts) idx = 0;
@@ -1131,7 +1487,7 @@ static int get_param(void *instance, const char *key, char *buf, int buf_len) {
         const pdesc_t *d = find_pdesc(PAGE_KEYS[inst->current_page][idx]);
         if (!d) return -1;
         if (strstr(key, "_name")) return snprintf(buf, buf_len, "%s", d->name);
-        if (d->kind == 2) return value_of(inst, d, buf, buf_len, 1);
+        if (d->kind >= 2) return value_of(inst, d, buf, buf_len, 1);
         if (strcmp(d->key, "a_tune") == 0 || strcmp(d->key, "b_tune") == 0)
             return snprintf(buf, buf_len, "%+d st", *pi_ptr(&inst->p, d));
         if (strcmp(d->key, "a_mat") == 0 || strcmp(d->key, "b_mat") == 0) {
@@ -1142,8 +1498,14 @@ static int get_param(void *instance, const char *key, char *buf, int buf_len) {
     }
 
     if (strcmp(key, "state") == 0) {
-        int n = 0;
+        /* Preset FIRST (restoring it resets everything to that preset, then
+         * the saved fields overwrite), then the makeup gain (random sounds
+         * carry their own), then every field. Triggers are not state. */
+        int n = snprintf(buf, buf_len, "preset=%s\n__makeup=%.5f\n",
+                         PRESETS[inst->preset_idx].name, (double)inst->makeup);
+        if (n < 0 || n >= buf_len) return -1;
         for (int i = 0; i < N_PDESC; i++) {
+            if (!IS_FIELD(&PDESC[i])) continue;
             char v[32];
             value_of(inst, &PDESC[i], v, sizeof(v), 0);
             int w = snprintf(buf + n, buf_len - n, "%s=%s\n", PDESC[i].key, v);
@@ -1179,6 +1541,7 @@ static void render_block(void *instance, int16_t *out_lr, int frames) {
     const float scoef = 0.135f;
     for (int i = 0; i < N_PDESC; i++) {
         const pdesc_t *d = &PDESC[i];
+        if (!IS_FIELD(d)) continue;
         if (d->kind != 0) *pi_ptr(&inst->sm, d) = *pi_ptr(&inst->p, d);
         else {
             float *sv = pf_ptr(&inst->sm, d);
@@ -1186,9 +1549,17 @@ static void render_block(void *instance, int16_t *out_lr, int frames) {
         }
     }
     params_t *s = &inst->sm;
+    inst->frame_count++;
 
     /* Voice. */
-    float couple      = clampf(s->couple, 0.0f, 1.0f);
+    /* Couple sets the coupling LOOP gain (normalized per voice by the two
+     * resonators' peak gains below), so the knob means the same thing for
+     * every object pair: 0..85% = interaction that always dies away (loop
+     * gain up to 0.95), 85..100% = deliberately into self-oscillation (up to
+     * 1.6, bounded by the loop's soft limiter). */
+    float cpl_knob    = clampf(s->couple, 0.0f, 1.0f);
+    float couple_loop = (cpl_knob <= 0.85f) ? 0.95f * cpl_knob / 0.85f
+                                            : 0.95f + (cpl_knob - 0.85f) / 0.15f * 0.65f;
     float balance     = clampf(s->balance, 0.0f, 1.0f);
     float glide_ms    = map_exp(s->glide + 1e-4f, 1.0f, 500.0f) * (s->glide < 1e-3f ? 0.0f : 1.0f);
     float glide_coef  = (glide_ms > 0.5f) ? expf(-1.0f / (glide_ms * 0.001f * SR)) : 0.0f;
@@ -1203,6 +1574,12 @@ static void render_block(void *instance, int16_t *out_lr, int frames) {
     float exc_crk    = clampf(s->exc_crackle, 0.0f, 1.0f);
     float exc_atk_ms = map_exp(s->exc_attack, 0.2f, 40.0f);
     float exc_dec_ms = map_exp(s->exc_decay, 2.0f, 400.0f);
+    /* Strike energy grows with the burst's length (~17 dB across the Exc Dec
+     * range), which made the burst knobs a hidden volume control. Partially
+     * compensate: a long scrape stays a little louder than a tap (exponent
+     * 0.35 of the energy ratio), relative to Init's 0.2 ms / 7.5 ms burst. */
+    float exc_len   = 0.5f * (exc_atk_ms + exc_dec_ms);
+    float exc_level = clampf(powf(3.86f / exc_len, 0.35f), 0.3f, 2.5f);
     float exc_reso   = clampf(s->exc_reso, 0.0f, 1.0f);
     float vel_level  = clampf(s->vel_level, 0.0f, 1.0f);
     float vel_color  = clampf(s->vel_color, 0.0f, 1.0f);
@@ -1295,13 +1672,23 @@ static void render_block(void *instance, int16_t *out_lr, int frames) {
             /* Exciter (velocity links) + aftertouch bow re-excitation. */
             float vcolor = clampf(s->exc_color + vel_color * (v->velocity - 0.5f), 0.0f, 1.0f);
             float color_cut = map_exp(vcolor, 300.0f, 16000.0f);
-            float exc = exciter_process(&v->exc, v->freq, exc_mix, exc_crk, color_cut, exc_reso, exc_atk_ms, exc_dec_ms);
-            exc *= 1.0f - vel_level * (1.0f - v->velocity);
-            exc += randbi(&v->bow_rng) * at_bw * v->_pr_shaped * 0.35f;
+            float en, em;
+            exciter_process(&v->exc, v->freq, exc_mix, exc_crk, color_cut, exc_reso, exc_atk_ms, exc_dec_ms, &en, &em);
+            float strike = 1.0f - vel_level * (1.0f - v->velocity);
+            en *= exc_level;   /* only the noise grows with the burst's length */
+            float bow = randbi(&v->bow_rng) * at_bw * v->_pr_shaped * 0.35f;
 
             /* Coupled resonators (1-sample cross feedback, guarded). */
-            float inA = exc + couple * v->prevB;
-            float inB = exc + couple * v->prevA;
+            if (n == 0) {
+                v->couple_k = couple_loop / sqrtf(reso_gain(&v->A) * reso_gain(&v->B));
+                float cgain = clampf(COLOR_REF_HZ / color_cut, 0.25f, 4.0f);
+                v->egA_n = (v->A.model == MODEL_STRING) ? 1.0f : cgain;
+                v->egA_m = MALLET_GAIN[v->A.model < 0 ? 0 : v->A.model];
+                v->egB_n = (v->B.model == MODEL_STRING) ? 1.0f : cgain;
+                v->egB_m = MALLET_GAIN[v->B.model < 0 ? 0 : v->B.model];
+            }
+            float inA = (en * v->egA_n + em * v->egA_m) * strike + bow + v->couple_k * v->prevB;
+            float inB = (en * v->egB_n + em * v->egB_m) * strike + bow + v->couple_k * v->prevA;
             float gA = soft_limit(dcblk(&v->dcA, sanitize(reso_process(&v->A, inA))));
             float gB = soft_limit(dcblk(&v->dcB, sanitize(reso_process(&v->B, inB))));
             v->prevA = gA; v->prevB = gB;
@@ -1375,8 +1762,26 @@ static void render_block(void *instance, int16_t *out_lr, int frames) {
             sigL *= cg; sigR *= cg;
         }
 
-        float outL = sigL * level_gain;
-        float outR = sigR * level_gain;
+        /* Preset / randomize fade: out (~18 ms) -> apply at silence, hold
+         * (~22 ms, lets the new resonators' transient settle) -> in (~70 ms). */
+        if (inst->rnd_phase == 1) {
+            inst->rnd_gain += 0.005f * (0.0f - inst->rnd_gain);
+            if (inst->rnd_gain < 0.02f) {
+                inst->rnd_gain = 0.0f;
+                apply_pending(inst);
+                inst->rnd_hold = 960;
+                inst->rnd_phase = 3;
+            }
+        } else if (inst->rnd_phase == 3) {
+            inst->rnd_gain = 0.0f;
+            if (--inst->rnd_hold <= 0) inst->rnd_phase = 2;
+        } else if (inst->rnd_phase == 2) {
+            inst->rnd_gain += 0.0014f * (1.0f - inst->rnd_gain);
+            if (inst->rnd_gain > 0.995f) { inst->rnd_gain = 1.0f; inst->rnd_phase = 0; }
+        }
+
+        float outL = sigL * level_gain * inst->rnd_gain;
+        float outR = sigR * level_gain * inst->rnd_gain;
 
         float ap = fabsf(outL) > fabsf(outR) ? fabsf(outL) : fabsf(outR);
         if (ap > inst->meter_peak) inst->meter_peak = ap;

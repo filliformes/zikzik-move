@@ -12,8 +12,9 @@ objects, so a struck tube can ring a metal bowl, or a stone block can rattle a s
 It's built for sounds rather than melodies: thuds, rattles, scrapes, bells, struck rubble,
 and — with the distortion — properly horrible noises.
 
-There are no factory presets. Zikzik starts on **Init**, a plain wooden string, and you
-build from there. Save the results with Schwung's user presets.
+Zikzik starts on **Init**, a plain wooden string, and you build from there. When you want a
+starting point or a surprise, the last page holds **30 presets** and seven **Randomize**
+buttons. Save your own sounds with Schwung's user presets.
 
 ---
 
@@ -25,6 +26,7 @@ build from there. Save the results with Schwung's user presets.
 3. Do the same on **Reson B**, then raise **Couple** on the **Voice** page.
 4. **Press into a held pad**: polyphonic aftertouch can bow, brighten and bend each note.
 5. On **FX**, add a room with the reverb, or wreck it all with the distortion.
+6. On the last page, **Randomize**, browse presets or roll new sounds.
 
 ---
 
@@ -67,7 +69,7 @@ Every object works with every material: a rubber bell, a glass drum, a metal tub
 
 | # | Param | What it does |
 |---|---|---|
-| 1 | **Couple** | Cross-feeds A and B into each other, from clean to interacting. It's self-limiting and never blows up |
+| 1 | **Couple** | Cross-feeds A and B into each other. Up to ~85% the two interact and always die away; above that they feed back and sustain on their own. The knob behaves the same whatever the objects |
 | 2 | **Balance** | A vs B in the mix |
 | 3 | **Glide** | Portamento |
 | 4 | **Spread** | Per-note stereo placement |
@@ -89,7 +91,8 @@ Every object works with every material: a rubber bell, a glass drum, a metal tub
 | 7 | **Vel Level** | How much velocity changes loudness |
 | 8 | **Vel Color** | How much velocity brightens the strike |
 
-Exciter changes are heard on the **next** note.
+Exciter changes are heard on the **next** note. They change the *character* of the strike, not
+its loudness: Exc Mix, Color and the burst length are level-matched for every object.
 
 ### 5 · FX
 
@@ -125,6 +128,32 @@ Move's pads send **polyphonic aftertouch**: each held note responds to its own f
 **AT Presets:** Off · Gentle · Brighten · Bow · Swell · Vibrato · Expressive (default) ·
 Cello · Wild · Sforzato. Channel aftertouch and a MIDI keyboard's pitch-bend wheel
 (±2 semitones) also work.
+
+### 7 · Randomize
+
+| # | Param | What it does |
+|---|---|---|
+| 1 | **Preset** | Init + 30 presets (below) |
+| 2 | **Rnd Sound** | New sound: both objects, the exciter and the voice |
+| 3 | **Rnd Reson A** | New object for Reson A (object, material, shape, tuning) |
+| 4 | **Rnd Reson B** | Same, for Reson B |
+| 5 | **Rnd Objects** | Only swap the two objects and their materials, keeping everything else |
+| 6 | **Rnd Exciter** | New strike (heard on the next note) |
+| 7 | **Rnd Voice** | New coupling, balance, spread, envelope and compression |
+| 8 | **Rnd FX** | New reverb, filter and distortion |
+
+Knobs 2–8 are **buttons**: click to fire. Presets and randomizers fade out, swap and fade back
+in, so they never click. The randomizers are tuned to stay usable and never touch **Ceiling**,
+**Level** or the Aftertouch setup. Presets keep your Ceiling too.
+
+Every preset is level-matched to Init. Random sounds are level-matched as a whole: most land
+within a few dB of Init. The occasional one comes out much louder, and the Ceiling limiter
+catches it.
+
+**Presets:** Init · Rubble · PlasticPipes · Marimba · Vibes · SingingBowl · GlassDrum ·
+RubberBand · WoodBlocks · StoneHarp · BottleTree · TinRoof · Gong · Wreckage · Crusher ·
+Scrape · Kalimba · Thumpbox · GlassHarmonica · Didgeridoo · BrokenToy · DarkMatter · Chimes ·
+Bamboo · Cellar · Bell · Feedback · Hollow · Junkyard · Koto · Abyss
 
 ---
 
@@ -167,7 +196,8 @@ The DSP links natively, so behaviour is checked without a Move:
 
 | Test | Checks |
 |---|---|
-| `test_objects.c` | All 8 objects × 6 materials: in tune, stable after release, within ±4 dB of each other (`--fit` re-derives the level trims) |
+| `test_objects.c` | All 8 objects × 6 materials: in tune, stable after release, level-matched (`python scripts/bake_trims.py` re-measures and re-bakes the level grid) |
+| `test_presets.c` | Every preset level-matched to Init and dying after release; 300 random sounds checked for level and stability; buttons, fades and preset scrolling (`--bake` prints the preset levels) |
 | `test_fx.c` | Each distortion type stays level-matched; the Filter stays stable; extreme settings stay under the ceiling |
 | `test_state.c` | Saved tracks and user presets restore exactly |
 | `test_levels.c` | Init's loudness calibration |

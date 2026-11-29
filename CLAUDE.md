@@ -9,16 +9,43 @@ controls, it's a sound-design piece, start in Init, resonators first, only a rev
 New objects and the Material control are tried **here first**; porting to Fizzik later
 is a separate decision.
 
-## Layout (6 pages, 8 knobs each; root = Reson A)
+## Layout (7 pages, 8 knobs each; root = Reson A)
 1. **Reson A** (root): a_model (Object), a_struct, a_decay, a_mat (Material), a_pos, a_tone, a_tune, a_tension
 2. **Reson B**: b_* (same eight)
 3. **Voice**: couple, balance, glide, spread, amp_attack, amp_release, comp, level
 4. **Exciter**: exc_mix, exc_crackle, exc_color, exc_reso, exc_attack, exc_decay, vel_level, vel_color
 5. **FX**: rev_mix, rev_size, rev_damp, filter, dist_amt, dist_tone, dist_type, lim_ceil
 6. **Aftertouch** (level key `Touch`): at_preset, at_bright, at_bow, at_cutoff (shown "AT Filter"), at_vib, at_bend, at_vrate, at_curve
+7. **Randomize** (level key `Random`, added at the user's request after Neuro's "Init only"
+   brief): preset (K1: Init + 30), rnd_sound, rnd_a, rnd_b, rnd_obj, rnd_exc, rnd_voice, rnd_fx
 
-No presets page, no factory presets, no randomizers, no LFOs, no MPE, no delay/chorus/EQ.
-Starts on **Init** (`apply_init`): twin String/Wood (mat 0.4), couple 0, reverb 0.15.
+No LFOs, no MPE, no delay/chorus/EQ. Starts on **Init** = preset 0 (`apply_init`): twin
+String/Wood (mat 0.4), couple 0, reverb 0.15.
+
+## Presets + randomizers
+- `PRESETS[]` = {name, makeup, patch}; patch = Init + "key=value;..." overrides (enums by name),
+  applied by `apply_kv_list` → `set_param` (the same parser the state blob uses). Presets keep
+  the user's `lim_ceil`. Makeups baked by `scripts/test_presets.c --bake` (relative to Init so
+  every preset lands at Init's level); bake again after any engine/level change.
+- Fizzik's restore rules, kept exactly: by-key `set_param("preset")` applies IMMEDIATELY and is
+  a no-op when already current (the host echoes it after restoring state; a deferred apply
+  stomped saved sounds in Fizzik 0.1.1). The knob path (`knob_N_adjust`) defers to the fade.
+  `preset` is FIRST in chain_params; state = `preset=<name>
+__makeup=<v>
+` + fields.
+- Triggers: PDESC kind 4 → `{"type":"enum","options":["idle","trigger"],"access":"write"}`
+  (Schwung v1.0+ fire-on button; the plugin skill's older "any non-zero turn" advice is
+  superseded). Fire on "trigger" or nonzero; get_param → "0"; never in state; `apply_kv_list`
+  ignores `rnd_*` so state/preset text can't fire one.
+- Changes land at the silent bottom of a fade (`rnd_phase`: out ~18 ms → apply → hold ~22 ms →
+  in ~70 ms); re-fires during a fade are ignored; `reset_voice_coupling` after resonator changes.
+- Randomizers (`rnd_reso/rnd_object/rnd_exciter/rnd_voice/rnd_fx`) are constrained (Beam/Plate/
+  String structure soft, decay ≥0.45, B tune from {0,0,-12,-7,-5,5,7,12}, couple ≤0.45, comp
+  ≤0.25, ≈45% of FX rolls have no distortion) and never touch lim_ceil, level or AT. RNG is
+  re-mixed with `frame_count` at each press so sessions differ. Random sounds get
+  `makeup = INIT_MAKEUP × RND_LEVEL × (1 − RND_COUPLE_DUCK × couple)` (1.10 / 0.28, fitted over
+  300 sounds); result: median +0.7 dB vs Init, 10–90 % −4.5…+6.9 dB, ~1 % outliers to +17 dB
+  (Membrane/Plate at unusual positions, objects tuned far off) that the limiter catches.
 
 ## Single source of truth: the PDESC table
 `PDESC[]` in `src/dsp/zikzik.c` (key, name, kind float/int/enum, options, viz JSON) +
@@ -36,6 +63,22 @@ depths overwrite).
 ## Engine
 Per voice: Exciter → resonators A, B (parallel, Couple cross-feed: 1-sample delay →
 sanitize → DC-block → tanh soft-limit) → balance → amp env → pan.
+
+**Couple is loop-normalized** (`couple_k = couple_loop / sqrt(gA·gB)`, per voice per block):
+`reso_gain` estimates each resonator's resonant peak gain (modal: `gpeak` = max mode gain ×
+norm, set in `modal_tone`; String: 0.45·2|sin(π·pos)|/(1−fb_gain)). Knob → loop gain:
+0..0.85 → 0..0.95 (always decays), 0.85..1 → 0.95..1.6 (deliberate self-oscillation, bounded by
+the soft limiter). Raw Fizzik-style couple self-oscillated at ~0.25 on some object pairs, came
+out 20–30 dB hot and never released (found by test_presets).
+
+**Strike weighting.** `exciter_process` outputs noise (through the Color SVF, × burst-length
+compensation `exc_level`) and mallet (pure cycle) separately; each resonator mixes them as
+`noise·egN + mallet·egM`: modal egN = COLOR_REF_HZ/cut (Color compensation), egM =
+`MALLET_GAIN[model]` (measured: mallet-only = noise-only level, averaged over materials);
+String egN = 1. `exc_level = (3.86 ms / burst)^0.35` on the noise only (energy grows with burst
+length; the mallet's doesn't). Result: Exc Mix / Color / Exc Dec move any object's level by
+≤ ±5 dB (were ±25). An equal-power mix crossfade was tried and was worse (noise and mallet add
+coherently at the fundamental): keep it linear.
 Master: polyphony compensation (n_eff^-0.35) → **Filter** (Butterworth LP, 80 Hz–19.5 kHz,
 + AT Filter) → **Distortion** → **Reverb** (Schroeder) → **Comp** → Level → `out_limit`
 (2·tanh(x/2) safety clip) → lookahead brickwall (`lim_ceil` = the real ceiling).
@@ -73,12 +116,14 @@ waveguide still has this bug.
 - Modal auto-level: reference burst = 256 samples of noise **lowpassed at 1.5 kHz** (white
   noise over-weighted bright upper modes the exciter barely reaches → hard materials came out
   up to 17 dB too quiet), window RMS normalized to 0.18.
-- `MODEL_TRIM[8]` + `MAT_TRIM_MODAL[6]` from `scripts/test_objects.c --fit` (perceptual level
-  max(peak/0.42, rms/0.13), additive object + material fit). Result: all 48 object×material
-  combos within ±2.7 dB of String/Wood. **Re-run the fit and re-bake** after touching any
-  object's modes, `MAT_TAB`, or the auto-level reference.
-- `INIT_MAKEUP` 4.88 from `scripts/test_levels.c` (Filliformes convention: 0.5 × min(0.42/peak,
-  0.13/rms) → single-note peak 0.21).
+- `LEVEL_TRIM[8][6]`: one measured trim per object × material anchor (interpolated along the
+  Material knob; String row unused). `python scripts/bake_trims.py --passes 2` measures
+  (test_objects --fit → `TRIMROW` lines) and multiplies the corrections in; all 48 cells land
+  within 0.05 dB of String/Wood. An additive object + material model left 5 dB residuals once
+  the strike weighting existed, hence the full grid. **Re-bake** after touching any object's
+  modes, `MAT_TAB`, the auto-level reference, `MALLET_GAIN` or the strike weighting.
+- `INIT_MAKEUP` 6.37 from `scripts/test_levels.c` (Filliformes convention: 0.5 × min(0.42/peak,
+  0.13/rms) → single-note peak 0.21). Then re-bake the presets (`test_presets --bake`).
 - Distortion auto-gain: block-rate dry/wet energy match × (1 + 0.4·amount); amount fades the
   wet path in over its first 15 % (no engage click).
 
@@ -87,9 +132,13 @@ waveguide still has this bug.
 ./scripts/native.sh "gcc -O2 -ffast-math -o /tmp/t scripts/test_objects.c src/dsp/zikzik.c -lm && /tmp/t"
 ```
 (`native.sh` builds/uses the `zikzik-native` image from `scripts/Dockerfile.native`.)
-`test_objects` (8×6 grid: pitch within 3 %, tail dies, level ±4 dB), `test_fx` (distortion
-level-matched, filter stable, worst case under ceiling), `test_state` (exact round-trip,
-garbage-safe, -1 on small buffer/unknown key), `test_levels` (Init makeup).
+`test_objects` (8×6 grid: pitch within 3 %, tail dies, level ±4 dB), `test_presets` (every
+preset at Init's level and releasing; 300 random sounds: median ±2 dB, 10–90 % within ±7 dB,
+extremes −18…+18, all releasing; buttons fire only after the fade, never from state, knob
+scrolling), `test_fx` (distortion
+level-matched, filter stable, worst case under ceiling), `test_state` (exact round-trip incl.
+preset + tweaks + host echo and a random sound's makeup; garbage-safe; -1 on small
+buffer/unknown key), `test_levels` (Init makeup).
 Pitch is checked with a Hann-windowed DFT peak search in 0.7–1.4 × f0 on note 48.
 
 ## Critical constraints (Schwung)

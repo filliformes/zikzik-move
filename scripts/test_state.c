@@ -62,6 +62,30 @@ int main(void) {
     a->get_param(C, "state", s2, sizeof(s2));
     CHECK(strcmp(init_state, s2) == 0, "garbage state changed Init");
 
+    /* Preset + tweaks: the saved sound must come back, not the factory preset,
+     * even when the host echoes the preset name after restoring the state. */
+    {
+        void *P = a->create_instance("/tmp", "");
+        a->set_param(P, "preset", "Bell"); render(a, P, 40);
+        a->set_param(P, "a_decay", "0.3300"); a->set_param(P, "dist_type", "Crush");
+        a->get_param(P, "state", s1, sizeof(s1));
+        CHECK(strncmp(s1, "preset=Bell\n", 12) == 0, "state must start with the preset, got: %.30s", s1);
+        void *Q = a->create_instance("/tmp", "");
+        a->set_param(Q, "state", s1);
+        a->set_param(Q, "preset", "Bell");          /* host echo */
+        render(a, Q, 40);
+        a->get_param(Q, "state", s2, sizeof(s2));
+        CHECK(strcmp(s1, s2) == 0, "preset+tweaks lost on restore:\n--- saved ---\n%s--- restored ---\n%s", s1, s2);
+        /* A random sound keeps its own level. */
+        a->set_param(P, "rnd_sound", "trigger"); render(a, P, 40);
+        a->get_param(P, "state", s1, sizeof(s1));
+        void *R = a->create_instance("/tmp", "");
+        a->set_param(R, "state", s1); render(a, R, 40);
+        a->get_param(R, "state", s2, sizeof(s2));
+        CHECK(strcmp(s1, s2) == 0, "random sound (with its makeup) did not round-trip");
+        a->destroy_instance(P); a->destroy_instance(Q); a->destroy_instance(R);
+    }
+
     CHECK(a->get_param(A, "state", v, 64) == -1, "small-buffer state read must return -1");
     CHECK(a->get_param(A, "no_such_key", v, sizeof(v)) == -1, "unknown key must return -1");
 

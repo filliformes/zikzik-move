@@ -127,6 +127,19 @@ int main(int argc, char **argv) {
             if (fabs(resid) > fabs(worst)) worst = resid;
         }
         printf("worst residual after both corrections: %+.1f dB\n", worst);
+        /* Per-cell corrections for scripts/bake_trims.py (multiplied into
+         * LEVEL_TRIM), and the worst cell as it stands. */
+        double worst_cell = 0;
+        for (int o = 1; o < 8; o++) {
+            printf("TRIMROW %d", o);
+            for (int mt = 0; mt < 6; mt++) {
+                double d = lvl[o][mt] - lvl[0][2];
+                if (fabs(d) > fabs(worst_cell)) worst_cell = d;
+                printf(" %.4f", pow(10.0, -d / 20.0));
+            }
+            printf("\n");
+        }
+        printf("worst cell: %+.1f dB\n", worst_cell);
         return 0;
     }
     if (failures) { printf("%d FAILURE(S)\n", failures); return 1; }

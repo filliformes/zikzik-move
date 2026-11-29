@@ -9,8 +9,8 @@
         "per voice. Pick an Object, then a",
         "Material - 8 x a continuous sweep.",
         "Starts on Init: build your sound.",
-        "6 voices. Press pads for aftertouch.",
-        "Save sounds as user presets."
+        "Last page: 30 presets + randomizers.",
+        "6 voices. Press pads for aftertouch."
       ]
     },
     {
@@ -51,8 +51,9 @@
     {
       "title": "Voice",
       "lines": [
-        "Couple: A<->B cross-feedback. From",
-        "clean to interacting, self-limiting.",
+        "Couple: A<->B cross-feedback. Up to",
+        "~85% they interact and die away;",
+        "above, they feed back and sustain.",
         "Balance: A vs B. Glide: porta.",
         "Spread: per-note stereo.",
         "Attack / Release: amp envelope.",
@@ -100,6 +101,21 @@
         "AT Filter: opens the Filter.",
         "Vib/Bend(+Rate): pressure vibrato",
         "and pitch. Curve: soft or hard."
+      ]
+    },
+    {
+      "title": "Randomize",
+      "lines": [
+        "Preset: Init + 30 sounds.",
+        "Rnd Sound: new objects + strike +",
+        "voice. Rnd Reson A / Rnd Reson B:",
+        "one object. Rnd Objects: swap only",
+        "the objects + materials.",
+        "Rnd Exciter / Rnd Voice / Rnd FX:",
+        "just that page.",
+        "Click a button to fire. Never",
+        "touches Ceiling, Level or the",
+        "Aftertouch setup."
       ]
     },
     {
