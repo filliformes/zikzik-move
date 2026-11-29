@@ -1,0 +1,4 @@
+# Native (x86) gcc for the offline tests and the module.json generator.
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y gcc libc6-dev && rm -rf /var/lib/apt/lists/*
+WORKDIR /repo

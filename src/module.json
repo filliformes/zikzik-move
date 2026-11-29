@@ -1,0 +1,623 @@
+{
+  "id": "zikzik",
+  "name": "Zikzik",
+  "version": "0.1.0",
+  "api_version": 2,
+  "component_type": "sound_generator",
+  "description": "Physical-modeling sound-design instrument: two coupled resonators, 8 objects (string, beam, plate, membrane, tube, block, bar, bowl) x a continuous material control, distortion and reverb.",
+  "author": "Filliformes",
+  "abbrev": "ZIKZIK",
+  "dsp": "dsp.so",
+  "capabilities": {
+    "audio_out": true,
+    "midi_in": true,
+    "chainable": true,
+    "component_type": "sound_generator",
+    "ui_hierarchy": {
+      "modes": null,
+      "levels": {
+        "root": {
+          "name": "Reson A",
+          "knobs": [
+            "a_model",
+            "a_struct",
+            "a_decay",
+            "a_mat",
+            "a_pos",
+            "a_tone",
+            "a_tune",
+            "a_tension"
+          ],
+          "params": [
+            "a_model",
+            "a_struct",
+            "a_decay",
+            "a_mat",
+            "a_pos",
+            "a_tone",
+            "a_tune",
+            "a_tension",
+            {
+              "level": "ResonB",
+              "label": "Reson B"
+            },
+            {
+              "level": "Voice",
+              "label": "Voice"
+            },
+            {
+              "level": "Exciter",
+              "label": "Exciter"
+            },
+            {
+              "level": "FX",
+              "label": "FX"
+            },
+            {
+              "level": "Touch",
+              "label": "Aftertouch"
+            }
+          ]
+        },
+        "ResonB": {
+          "name": "Reson B",
+          "knobs": [
+            "b_model",
+            "b_struct",
+            "b_decay",
+            "b_mat",
+            "b_pos",
+            "b_tone",
+            "b_tune",
+            "b_tension"
+          ],
+          "params": [
+            "b_model",
+            "b_struct",
+            "b_decay",
+            "b_mat",
+            "b_pos",
+            "b_tone",
+            "b_tune",
+            "b_tension"
+          ]
+        },
+        "Voice": {
+          "name": "Voice",
+          "knobs": [
+            "couple",
+            "balance",
+            "glide",
+            "spread",
+            "amp_attack",
+            "amp_release",
+            "comp",
+            "level"
+          ],
+          "params": [
+            "couple",
+            "balance",
+            "glide",
+            "spread",
+            "amp_attack",
+            "amp_release",
+            "comp",
+            "level"
+          ]
+        },
+        "Exciter": {
+          "name": "Exciter",
+          "knobs": [
+            "exc_mix",
+            "exc_crackle",
+            "exc_color",
+            "exc_reso",
+            "exc_attack",
+            "exc_decay",
+            "vel_level",
+            "vel_color"
+          ],
+          "params": [
+            "exc_mix",
+            "exc_crackle",
+            "exc_color",
+            "exc_reso",
+            "exc_attack",
+            "exc_decay",
+            "vel_level",
+            "vel_color"
+          ]
+        },
+        "FX": {
+          "name": "FX",
+          "knobs": [
+            "rev_mix",
+            "rev_size",
+            "rev_damp",
+            "filter",
+            "dist_amt",
+            "dist_tone",
+            "dist_type",
+            "lim_ceil"
+          ],
+          "params": [
+            "rev_mix",
+            "rev_size",
+            "rev_damp",
+            "filter",
+            "dist_amt",
+            "dist_tone",
+            "dist_type",
+            "lim_ceil"
+          ]
+        },
+        "Touch": {
+          "name": "Aftertouch",
+          "knobs": [
+            "at_preset",
+            "at_bright",
+            "at_bow",
+            "at_cutoff",
+            "at_vib",
+            "at_bend",
+            "at_vrate",
+            "at_curve"
+          ],
+          "params": [
+            "at_preset",
+            "at_bright",
+            "at_bow",
+            "at_cutoff",
+            "at_vib",
+            "at_bend",
+            "at_vrate",
+            "at_curve"
+          ]
+        }
+      }
+    },
+    "chain_params": [
+      {
+        "key": "a_model",
+        "name": "Object A",
+        "type": "enum",
+        "options": [
+          "String",
+          "Beam",
+          "Plate",
+          "Membrane",
+          "Tube",
+          "Block",
+          "Bar",
+          "Bowl"
+        ]
+      },
+      {
+        "key": "a_struct",
+        "name": "Structure A",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "a_decay",
+        "name": "Decay A",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "a_mat",
+        "name": "Material A",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "a_pos",
+        "name": "Position A",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "a_tone",
+        "name": "Tone A",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "a_tune",
+        "name": "Tune A",
+        "type": "int",
+        "min": -24,
+        "max": 24,
+        "step": 1
+      },
+      {
+        "key": "a_tension",
+        "name": "Tension A",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "b_model",
+        "name": "Object B",
+        "type": "enum",
+        "options": [
+          "String",
+          "Beam",
+          "Plate",
+          "Membrane",
+          "Tube",
+          "Block",
+          "Bar",
+          "Bowl"
+        ]
+      },
+      {
+        "key": "b_struct",
+        "name": "Structure B",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "b_decay",
+        "name": "Decay B",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "b_mat",
+        "name": "Material B",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "b_pos",
+        "name": "Position B",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "b_tone",
+        "name": "Tone B",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "b_tune",
+        "name": "Tune B",
+        "type": "int",
+        "min": -24,
+        "max": 24,
+        "step": 1
+      },
+      {
+        "key": "b_tension",
+        "name": "Tension B",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "couple",
+        "name": "Couple",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "balance",
+        "name": "Balance",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "glide",
+        "name": "Glide",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "spread",
+        "name": "Spread",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "amp_attack",
+        "name": "Attack",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "viz": {
+          "group": "amp",
+          "role": "attack",
+          "kind": "envelope"
+        }
+      },
+      {
+        "key": "amp_release",
+        "name": "Release",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "viz": {
+          "group": "amp",
+          "role": "release"
+        }
+      },
+      {
+        "key": "comp",
+        "name": "Comp",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "level",
+        "name": "Level",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "viz": {
+          "kind": "fader"
+        }
+      },
+      {
+        "key": "exc_mix",
+        "name": "Exc Mix",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "exc_crackle",
+        "name": "Crackle",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "exc_color",
+        "name": "Color",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "viz": {
+          "group": "excf",
+          "role": "cutoff",
+          "kind": "filter"
+        }
+      },
+      {
+        "key": "exc_reso",
+        "name": "Exc Reso",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "viz": {
+          "group": "excf",
+          "role": "resonance"
+        }
+      },
+      {
+        "key": "exc_attack",
+        "name": "Exc Atk",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "viz": {
+          "group": "burst",
+          "role": "attack",
+          "kind": "envelope"
+        }
+      },
+      {
+        "key": "exc_decay",
+        "name": "Exc Dec",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "viz": {
+          "group": "burst",
+          "role": "decay"
+        }
+      },
+      {
+        "key": "vel_level",
+        "name": "Vel Level",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "viz": false
+      },
+      {
+        "key": "vel_color",
+        "name": "Vel Color",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "rev_mix",
+        "name": "Reverb",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "rev_size",
+        "name": "Rev Size",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "rev_damp",
+        "name": "Rev Damp",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "filter",
+        "name": "Filter",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "dist_amt",
+        "name": "Distort",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "dist_tone",
+        "name": "Dist Tone",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "dist_type",
+        "name": "Dist Type",
+        "type": "enum",
+        "options": [
+          "Drive",
+          "Fuzz",
+          "Fold",
+          "Crush"
+        ]
+      },
+      {
+        "key": "lim_ceil",
+        "name": "Ceiling",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "at_preset",
+        "name": "AT Preset",
+        "type": "enum",
+        "options": [
+          "Off",
+          "Gentle",
+          "Brighten",
+          "Bow",
+          "Swell",
+          "Vibrato",
+          "Expressive",
+          "Cello",
+          "Wild",
+          "Sforzato"
+        ]
+      },
+      {
+        "key": "at_bright",
+        "name": "AT Bright",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "at_bow",
+        "name": "AT Bow",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "at_cutoff",
+        "name": "AT Filter",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "at_vib",
+        "name": "AT Vib",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "at_bend",
+        "name": "AT Bend",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "at_vrate",
+        "name": "AT Vib Rate",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      {
+        "key": "at_curve",
+        "name": "AT Curve",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      }
+    ]
+  }
+}

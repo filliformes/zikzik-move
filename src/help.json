@@ -1,0 +1,119 @@
+{
+  "title": "Zikzik",
+  "children": [
+    {
+      "title": "About",
+      "lines": [
+        "Physical-modeling sound design.",
+        "A strike rings TWO coupled objects",
+        "per voice. Pick an Object, then a",
+        "Material - 8 x a continuous sweep.",
+        "Starts on Init: build your sound.",
+        "6 voices. Press pads for aftertouch.",
+        "Save sounds as user presets."
+      ]
+    },
+    {
+      "title": "Reson A / B",
+      "lines": [
+        "Object: String, Beam, Plate,",
+        "Membrane, Tube, Block, Bar, Bowl.",
+        "Structure: the object's shape (see",
+        "Objects). Decay: ring time.",
+        "Material: Rubber > Plastic > Wood >",
+        "Stone > Glass > Metal - dead to",
+        "ringing, dark to bright.",
+        "Position: where it is struck.",
+        "Tone: brightness. Tune: +-24 st.",
+        "Tension: hard hits bend pitch up",
+        "(String only)."
+      ]
+    },
+    {
+      "title": "Objects",
+      "lines": [
+        "String: plucked/bowed waveguide.",
+        "  Structure = stiffness.",
+        "Beam: string > stiff rod.",
+        "Plate / Membrane: 2D, Structure =",
+        "  shape (square > long).",
+        "Tube: air column. Structure =",
+        "  closed (hollow) > open.",
+        "Block: solid chunk, stone/brick.",
+        "  Structure = cube > rough slab.",
+        "Bar: Structure = free bar >",
+        "  xylophone > marimba tuning.",
+        "Bowl: singing bowl / bell.",
+        "  Structure = beating shimmer,",
+        "  Position = where the beats are."
+      ]
+    },
+    {
+      "title": "Voice",
+      "lines": [
+        "Couple: A<->B cross-feedback. From",
+        "clean to interacting, self-limiting.",
+        "Balance: A vs B. Glide: porta.",
+        "Spread: per-note stereo.",
+        "Attack / Release: amp envelope.",
+        "Comp: glue compressor.",
+        "Level: output volume."
+      ]
+    },
+    {
+      "title": "Exciter",
+      "lines": [
+        "The strike. Shapes the NEXT note.",
+        "Exc Mix: noise burst vs mallet.",
+        "Crackle: random impulse clicks.",
+        "Color + Exc Reso: strike filter,",
+        "dark thud to bright snap.",
+        "Exc Atk / Exc Dec: burst shape.",
+        "Long decay = bowed/scraped.",
+        "Vel Level / Vel Color: velocity."
+      ]
+    },
+    {
+      "title": "FX",
+      "lines": [
+        "Reverb / Rev Size / Rev Damp: the",
+        "room the objects sound in.",
+        "Filter: global lowpass - tames",
+        "bright or screechy resonances.",
+        "Distort + Dist Tone + Dist Type:",
+        "Drive, Fuzz, Fold (wavefolder),",
+        "Crush (bits + rate). Level stays",
+        "steady as you push it.",
+        "Ceiling: output limiter. Low by",
+        "default for headphone safety."
+      ]
+    },
+    {
+      "title": "Aftertouch",
+      "lines": [
+        "Press held pads - each note responds",
+        "to its own finger (poly AT).",
+        "AT Preset: 10 feels (Bow, Cello,",
+        "Swell, Wild...). Bright: opens tone.",
+        "Bow: pressure re-excites the note -",
+        "plucks bloom into bowed sustains.",
+        "AT Filter: opens the Filter.",
+        "Vib/Bend(+Rate): pressure vibrato",
+        "and pitch. Curve: soft or hard."
+      ]
+    },
+    {
+      "title": "Tips",
+      "lines": [
+        "Block + Stone, Fuzz: rubble.",
+        "Tube + Plastic: struck pipes.",
+        "Bar + Wood, Structure max: marimba.",
+        "Bowl + Metal, AT Bow: singing bowl.",
+        "Detune B +7 and raise Couple for",
+        "instant complexity.",
+        "A MIDI keyboard's bend wheel works",
+        "(+-2 semitones)."
+      ]
+    }
+  ]
+}
