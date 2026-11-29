@@ -19,8 +19,10 @@ is a separate decision.
 7. **Randomize** (level key `Random`, added at the user's request after Neuro's "Init only"
    brief): preset (K1: Init + 30), rnd_sound, rnd_a, rnd_b, rnd_obj, rnd_exc, rnd_voice, rnd_fx
 
-No LFOs, no MPE, no delay/chorus/EQ. Starts on **Init** = preset 0 (`apply_init`): twin
-String/Wood (mat 0.4), couple 0, reverb 0.15.
+No LFOs, no MPE, no delay/chorus/EQ. Starts on **Init** = preset 0: `apply_init` (twin
+String/Wood, mat 0.4, couple 0) + its patch `rev_mix=0;spread=0`. Init is dry and centred at the
+user's request; the other presets were tuned on the old base (reverb 0.15, spread 0.3 from
+`apply_init`), so change the Init PATCH, not `apply_init`, or every preset shifts.
 
 ## Presets + randomizers
 - `PRESETS[]` = {name, makeup, patch}; patch = Init + "key=value;..." overrides (enums by name),
@@ -122,8 +124,14 @@ waveguide still has this bug.
   within 0.05 dB of String/Wood. An additive object + material model left 5 dB residuals once
   the strike weighting existed, hence the full grid. **Re-bake** after touching any object's
   modes, `MAT_TAB`, the auto-level reference, `MALLET_GAIN` or the strike weighting.
-- `INIT_MAKEUP` 6.37 from `scripts/test_levels.c` (Filliformes convention: 0.5 × min(0.42/peak,
-  0.13/rms) → single-note peak 0.21). Then re-bake the presets (`test_presets --bake`).
+- `REF_MAKEUP` 6.37 = the reference single-note level (String/Wood with the old 0.15 reverb)
+  that the random-sound gain is fitted against. The Init preset carries its own 7.07 (it's
+  dry), from `scripts/test_levels.c` (Filliformes convention: 0.5 × min(0.42/peak, 0.13/rms)
+  → single-note peak 0.21). After engine changes re-bake Init, then the presets
+  (`test_presets --bake`, relative to Init).
+- RT safety: the modal candidate sort is an in-place insertion sort, NOT `qsort` (glibc's
+  qsort mallocs a scratch buffer above 1 KB; ours is 2 KB, on the audio thread). Fizzik still
+  calls qsort.
 - Distortion auto-gain: block-rate dry/wet energy match × (1 + 0.4·amount); amount fades the
   wet path in over its first 15 % (no engage click).
 

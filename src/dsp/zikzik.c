@@ -394,9 +394,17 @@ static void modal_tone(modal_t *m, float tone) {
 }
 
 typedef struct { float freq, amp; } cand_t;
-static int cand_cmp(const void *a, const void *b) {
-    float fa = ((const cand_t *)a)->freq, fb = ((const cand_t *)b)->freq;
-    return (fa < fb) ? -1 : (fa > fb) ? 1 : 0;
+/* In-place insertion sort by frequency. Not qsort: this runs on the audio
+ * thread, and glibc's qsort allocates a scratch buffer for arrays over 1 KB
+ * (ours is up to 2 KB). At most 256 nearly-ordered candidates, a few rebuilds
+ * per block. */
+static void cand_sort(cand_t *c, int n) {
+    for (int i = 1; i < n; i++) {
+        cand_t x = c[i];
+        int j = i - 1;
+        while (j >= 0 && c[j].freq > x.freq) { c[j + 1] = c[j]; j--; }
+        c[j + 1] = x;
+    }
 }
 
 static void mat_params(float mat, float out[5]) {
@@ -524,7 +532,7 @@ static void modal_recompute(modal_t *m, int model, float f0, float mstruct,
         }
     }
 
-    qsort(cand, nc, sizeof(cand_t), cand_cmp);
+    cand_sort(cand, nc);
 
     m->n = 0;
     for (int i = 0; i < nc && m->n < MAX_MODES; i++) {
@@ -854,9 +862,10 @@ static float reverb_ch(reverb_ch_t *r, float x, float fb, float damp) {
 
 /* ── Instance ────────────────────────────────────────────────────────────────── */
 
-/* Init's level calibration (scripts/test_levels.c bakes it: single-note peak
- * at the shared Filliformes target, same convention as Fizzik). */
-#define INIT_MAKEUP 6.37f
+/* Reference makeup: a single String/Wood note at the shared Filliformes level
+ * (single-note peak ~0.21, scripts/test_levels.c). The random-sound gain below
+ * is fitted against it. The Init preset carries its own value (it is dry). */
+#define REF_MAKEUP 6.37f
 /* Random sounds: makeup = Init's x RND_LEVEL x (1 - RND_COUPLE_DUCK x couple),
  * fitted over 300 random sounds by scripts/test_presets.c. */
 #define RND_LEVEL       1.10f
@@ -934,7 +943,7 @@ static void apply_init(zikzik_t *inst) {
 typedef struct { const char *name; float makeup; const char *patch; } preset_t;
 #define N_PRESETS 31
 static const preset_t PRESETS[N_PRESETS] = {
-    { "Init", INIT_MAKEUP, "" },
+    { "Init", 7.07f, "rev_mix=0;spread=0" },   /* bare: no room, centred */
     { "Rubble", 1.670f,
       "a_model=Block;a_mat=0.6;a_struct=0.7;a_decay=0.45;b_model=Block;b_mat=0.55;b_struct=0.3;b_tune=-5;"
       "b_decay=0.4;couple=0.4;exc_mix=0.2;exc_crackle=0.35;exc_decay=0.3;dist_amt=0.6;dist_type=Fuzz;"
@@ -1139,7 +1148,7 @@ static void rnd_fx(zikzik_t *inst) {
 /* Random sounds have no baked level: use Init's, pulled down as coupling
  * rises (coupling feeds both resonators). Fitted by scripts/test_presets.c. */
 static void generic_makeup(zikzik_t *inst) {
-    inst->makeup = INIT_MAKEUP * RND_LEVEL * (1.0f - RND_COUPLE_DUCK * inst->p.couple);
+    inst->makeup = REF_MAKEUP * RND_LEVEL * (1.0f - RND_COUPLE_DUCK * inst->p.couple);
 }
 
 enum { RND_NONE, RND_SOUND, RND_A, RND_B, RND_OBJ, RND_EXC, RND_VOICE, RND_FX };

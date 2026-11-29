@@ -1,6 +1,6 @@
 /* Init level calibration. Links against zikzik.c (x86).
  * Measures Init's single-note and 4-voice-chord level with makeup forced to 1
- * and prints the INIT_MAKEUP to bake (Filliformes convention, shared with
+ * and prints the makeup to bake for it (Filliformes convention, shared with
  * Fizzik: baked = 0.5 x min(0.42/peak, 0.13/rms), single-note peak ~0.21).
  * Also reports the level reached with the currently baked value. Not shipped. */
 #include <stdio.h>
@@ -39,7 +39,7 @@ int main(void) {
     play(a, 1, 1, &cpk, &crms);
     double sugg = fmin(0.42 / pk, 0.13 / rms);
     printf("Init raw (makeup 1): note peak %.4f rms %.4f | 4-voice chord peak %.4f\n", pk, rms, cpk);
-    printf("INIT_MAKEUP to bake: %.2f  (0.5 x %.2f)\n", 0.5 * sugg, sugg);
+    printf("Init makeup to bake: %.2f  (0.5 x %.2f)\n", 0.5 * sugg, sugg);
     play(a, 0, 0, &pk, &rms);
     play(a, 0, 1, &cpk, &crms);
     printf("with baked makeup  : note peak %.3f | chord peak %.3f (pre-limiter)\n", pk, cpk);

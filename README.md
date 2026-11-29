@@ -12,7 +12,7 @@ objects, so a struck tube can ring a metal bowl, or a stone block can rattle a s
 It's built for sounds rather than melodies: thuds, rattles, scrapes, bells, struck rubble,
 and — with the distortion — properly horrible noises.
 
-Zikzik starts on **Init**, a plain wooden string, and you build from there. When you want a
+Zikzik starts on **Init**, a plain, dry wooden string, and you build from there. When you want a
 starting point or a surprise, the last page holds **30 presets** and seven **Randomize**
 buttons. Save your own sounds with Schwung's user presets.
 
@@ -168,6 +168,15 @@ Bamboo · Cellar · Bell · Feedback · Hollow · Junkyard · Koto · Abyss
 
 ---
 
+## Installing
+
+Install from the **Schwung Module Store** (on the Move, or with the Schwung Manager on your
+computer), then power-cycle the Move and add **Zikzik** as a sound generator in a slot.
+
+To install by hand, unpack `zikzik-module.tar.gz` from the
+[latest release](https://github.com/filliformes/zikzik-move/releases/latest) into
+`/data/UserData/schwung/modules/sound_generators/` on the Move and power-cycle it.
+
 ## Building from source
 
 ```bash
@@ -203,6 +212,11 @@ The DSP links natively, so behaviour is checked without a Move:
 | `test_levels.c` | Init's loudness calibration |
 
 ---
+
+## Changelog
+
+**0.1.0** — first release: 8 objects × continuous Material, coupled resonators,
+Distortion + Reverb + Filter, poly aftertouch, 30 presets and seven randomizers.
 
 ## Credits
 
